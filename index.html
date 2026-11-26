@@ -537,6 +537,9 @@
     line-height:1.15;
     cursor:pointer;
   }
+  .btn-consultar-form:disabled{opacity:0.6;cursor:wait;}
+  .num.leido-ig{animation:leidoIG 1.2s ease-out 1;}
+  @keyframes leidoIG{0%{background:var(--amarillo-fondo);}100%{background:inherit;}}
   .campos-2col{
     display:grid;
     grid-template-columns:1fr 1fr;
@@ -2248,8 +2251,45 @@ function minutosDesdeMedianoche(){
 function actualizarVisibilidadSeguidores(){}
 function actualizarParpadeoSeguidores(){}
 
+/* Lectura automática de seguidores vía Apps Script "CRV Seguidores Instagram" (API de Meta).
+   Si IG_ENDPOINT está vacío o la lectura falla, se abre Famoid como respaldo. */
+const IG_ENDPOINT = '';
+const IG_USUARIO = 'volt.chile';
+
+function leerSeguidoresIG(){
+  return new Promise((resolve, reject) => {
+    const cbName = 'cbIG_' + Date.now() + '_' + Math.floor(Math.random()*1000);
+    const script = document.createElement('script');
+    const limpiar = () => { delete window[cbName]; script.remove(); clearTimeout(timer); };
+    const timer = setTimeout(() => { limpiar(); reject(new Error('Sin respuesta')); }, 15000);
+    window[cbName] = (data) => {
+      limpiar();
+      if(data && data.ok && typeof data.seguidores === 'number') resolve(data.seguidores);
+      else reject(new Error((data && data.error) || 'Respuesta inválida'));
+    };
+    script.onerror = () => { limpiar(); reject(new Error('Error de conexión')); };
+    script.src = `${IG_ENDPOINT}?usuario=${encodeURIComponent(IG_USUARIO)}&callback=${cbName}&t=${Date.now()}`;
+    document.body.appendChild(script);
+  });
+}
+
 document.querySelectorAll('[data-consultar]').forEach(b => {
-  b.addEventListener('click', () => window.open(URL_FAMOID, '_blank'));
+  b.addEventListener('click', async () => {
+    if(!IG_ENDPOINT){ window.open(URL_FAMOID, '_blank'); return; }
+    const input = b.closest('.campo-seg-fila').querySelector('input.num');
+    const textoOriginal = b.innerHTML;
+    b.disabled = true; b.innerHTML = 'Leyendo…';
+    try {
+      const n = await leerSeguidoresIG();
+      input.value = formatNumero(n);
+      input.classList.remove('leido-ig'); void input.offsetWidth; input.classList.add('leido-ig');
+      mostrarToast(`@${IG_USUARIO}: ${formatNumero(n)} seguidores. Presiona Guardar.`);
+    } catch(err){
+      mostrarToast('No se pudo leer automáticamente: ' + err.message, true);
+    } finally {
+      b.disabled = false; b.innerHTML = textoOriginal;
+    }
+  });
 });
 
 /* ================= JOYSTICK (4 direcciones diagonales) ================= */

@@ -864,6 +864,7 @@
     color:var(--text);
   }
   .leyenda-valor{
+    font-size:1.035rem; /* +15 % */
     font-weight:900;
     color:var(--text-dim);
     white-space:nowrap;
@@ -1601,24 +1602,39 @@ function renderTramos(){
 
 /* ================= ENCUESTA RÁPIDA ================= */
 const PALETA_ENCUESTA = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#8a6fd1'];
+const COLOR_OTROS = '#a3acc2';
 
-const OPCIONES_P2 = ['Sí', 'No', 'Lo había visto, pero no lo había probado'];
+const OPCIONES_P2 = ['Sí', 'No', 'Lo había visto, pero no probado'];
 const OPCIONES_P3 = ['Red Bull', 'Monster', 'Score', 'Mr. Big', 'Otra', 'No tomo'];
 const OPCIONES_P4 = ['Sí', 'Tal vez', 'No'];
 
+// Respuestas guardadas con un texto anterior que se cuentan como el texto actual
+const ALIAS_RESPUESTAS = {
+  'Lo había visto, pero no lo había probado': 'Lo había visto, pero no probado'
+};
+
 /*
-  P1 es texto libre: para que la dona no supere 5 categorías, cada
-  respuesta se clasifica por palabras clave en 4 grupos temáticos más
-  "Otros". Conviene revisar las palabras clave cuando lleguen respuestas
-  reales si "Otros" concentra demasiado.
+  P1 es texto libre. Cada respuesta se clasifica por palabras clave en grupos
+  de la misma naturaleza. Las respuestas que no calzan con ningún grupo pero
+  se repiten (misma palabra) forman su propio grupo.
+  Regla: un grupo se grafica solo si tiene 3 % o más del total de respuestas
+  de la fecha; los que tienen menos quedan dentro de "Otros".
+  El orden importa: se asigna al primer grupo cuya palabra clave aparezca.
 */
+const UMBRAL_GRUPO = 0.03;
 const CATEGORIAS_PALABRA = [
-  { nombre: 'Energizante',      stems: ['energ', 'activ', 'poder', 'potent', 'fuerz', 'despiert', 'vital', 'power', 'electr', 'intens', 'rayo', 'pila'] },
-  { nombre: 'Rica / Sabrosa',   stems: ['ric', 'delici', 'sabros', 'buen', 'exquisit', 'agradabl', 'top', 'genial', 'excelent'] },
-  { nombre: 'Refrescante',      stems: ['fresc', 'helad', 'frio', 'fria'] },
-  { nombre: 'Dulce',            stems: ['dulc', 'azuc', 'empalag'] },
-  { nombre: 'Otros',            stems: [] }
+  { nombre: 'Atractiva / Llamativa', color: '#e87ba4', stems: ['llamativ', 'atractiv', 'color', 'elegant', 'deseab', 'bonit', 'lind', 'hermos', 'precios', 'linda'] },
+  { nombre: 'Energizante',           color: '#2a78d6', stems: ['energ', 'activ', 'poder', 'potent', 'fuerz', 'despiert', 'despert', 'vital', 'power', 'electr', 'intens', 'rayo', 'pila', 'volt', 'magnet', 'carga', 'chispa', 'explos'] },
+  { nombre: 'Rica / Sabrosa',        color: '#eb6834', stems: ['ric', 'delici', 'sabros', 'buen', 'exquisit', 'agradabl', 'top', 'genial', 'excelent', 'increib', 'espectacul'] },
+  { nombre: 'Refrescante',           color: '#1baf7a', stems: ['fresc', 'helad', 'frio', 'fria', 'hidrat'] },
+  { nombre: 'Suave / Sencilla',      color: '#8a6fd1', stems: ['suave', 'sencill', 'normal', 'liger', 'light', 'simple', 'tranquil', 'livian'] },
+  { nombre: 'Rápida / Veloz',        color: '#14b8c4', stems: ['rapid', 'veloc', 'veloz', 'acelera'] },
+  { nombre: 'Dulce',                 color: '#eda100', stems: ['dulc', 'azuc', 'empalag'] },
+  { nombre: 'Innovadora / Distinta', color: '#7a8a3a', stems: ['innova', 'diferent', 'distint', 'novedos', 'nuev', 'unic', 'moderna'] },
+  { nombre: 'Deportiva',             color: '#c0392b', stems: ['deport', 'atlet', 'entren', 'gym'] },
+  { nombre: 'Perro Bolt',            color: '#5b6a8f', stems: ['perr', 'bolt'] }
 ];
+const COLORES_EXTRA = ['#0f7a6c', '#b5651d', '#6d4c9f', '#2f5d8a', '#9c6b00'];
 
 function normalizarTexto(t){
   return (t || '')
@@ -1628,24 +1644,40 @@ function normalizarTexto(t){
     .trim();
 }
 
-function clasificar(respuesta, categorias){
-  const norm = normalizarTexto(respuesta);
-  for(let i = 0; i < categorias.length - 1; i++){
-    if(categorias[i].stems.some(stem => norm.includes(stem))) return categorias[i].nombre;
-  }
-  return categorias[categorias.length - 1].nombre;
+function capitalizar(t){
+  const s = String(t || '').trim();
+  return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
 }
 
 function agruparPalabras(respuestas){
-  const conteo = {};
-  CATEGORIAS_PALABRA.forEach(c => conteo[c.nombre] = 0);
+  const grupos = new Map();   // nombre -> { nombre, valor, color }
+  let total = 0;
   respuestas.forEach(r => {
-    if(!normalizarTexto(r)) return;
-    conteo[clasificar(r, CATEGORIAS_PALABRA)]++;
+    const norm = normalizarTexto(r);
+    if(!norm) return;
+    total++;
+    const cat = CATEGORIAS_PALABRA.find(c => c.stems.some(s => norm.includes(s)));
+    let clave, nombre, color;
+    if(cat){ clave = 'cat:' + cat.nombre; nombre = cat.nombre; color = cat.color; }
+    else   { clave = 'pal:' + norm.replace(/\s+/g, ' '); nombre = capitalizar(r); color = null; }
+    if(!grupos.has(clave)) grupos.set(clave, { nombre, valor:0, color });
+    grupos.get(clave).valor++;
   });
-  return CATEGORIAS_PALABRA
-    .map((c, i) => ({ nombre: c.nombre, valor: conteo[c.nombre], color: PALETA_ENCUESTA[i] }))
-    .filter(c => c.valor > 0);
+  if(total === 0) return [];
+
+  const visibles = [];
+  let otros = 0, extra = 0;
+  grupos.forEach(g => {
+    if(g.valor / total >= UMBRAL_GRUPO && (g.color || g.valor >= 2)){
+      if(!g.color) g.color = COLORES_EXTRA[extra++ % COLORES_EXTRA.length];
+      visibles.push(g);
+    } else {
+      otros += g.valor;
+    }
+  });
+  visibles.sort((a, b) => b.valor - a.valor);
+  if(otros > 0) visibles.push({ nombre:'Otros', valor:otros, color:COLOR_OTROS });
+  return visibles;
 }
 
 const COLORES_P2 = ['#1baf7a', '#c0392b', '#eda100'];
@@ -1655,7 +1687,10 @@ function agruparOpciones(respuestas, opciones, colores){
   const paleta = colores || PALETA_ENCUESTA;
   const conteo = {};
   opciones.forEach(o => conteo[o] = 0);
-  respuestas.forEach(r => { if(conteo.hasOwnProperty(r)) conteo[r]++; });
+  respuestas.forEach(r => {
+    const v = ALIAS_RESPUESTAS[r] || r;
+    if(conteo.hasOwnProperty(v)) conteo[v]++;
+  });
   return opciones
     .map((o, i) => ({ nombre: o, valor: conteo[o], color: paleta[i] }))
     .filter(c => c.valor > 0);

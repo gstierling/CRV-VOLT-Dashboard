@@ -71,18 +71,21 @@
     align-items:center;
     gap:8px;
     background:var(--panel);
-    border:1px solid var(--border);
-    color:var(--text-dim);
+    border:2px solid var(--teal);
+    color:var(--teal-dark);
     font-family:'Nunito',sans-serif;
-    font-weight:700;
-    font-size:1.05rem;
+    font-weight:900;
+    font-size:1.25rem;
     padding:9px 16px;
     border-radius:12px;
     cursor:pointer;
     text-transform:capitalize;
     transition:border-color 0.15s ease;
-    box-shadow:0 1px 3px rgba(16,34,102,0.08);
+    box-shadow:0 2px 8px rgba(16,34,102,0.14);
+    white-space:nowrap;
+    max-width:100%;
   }
+  #selector-fecha-label{white-space:nowrap;}
   .selector-fecha-btn:hover{border-color:var(--teal);}
   .selector-fecha-btn .flecha{
     width:16px;height:16px;color:var(--red);
@@ -1401,6 +1404,19 @@ function render(){
 const wrapFecha = document.getElementById('selector-fecha-wrap');
 const btnFecha = document.getElementById('selector-fecha-btn');
 const labelFecha = document.getElementById('selector-fecha-label');
+
+/* La fecha del selector nunca pasa a dos líneas: si no cabe, se achica la letra */
+function ajustarSelectorFecha(){
+  const disponible = wrapFecha.clientWidth;
+  let tam = 20; // px (1,25rem)
+  btnFecha.style.fontSize = tam + 'px';
+  while(btnFecha.scrollWidth > disponible && tam > 11){
+    tam -= 0.5;
+    btnFecha.style.fontSize = tam + 'px';
+  }
+}
+new MutationObserver(ajustarSelectorFecha).observe(labelFecha, { childList:true, characterData:true, subtree:true });
+window.addEventListener('resize', ajustarSelectorFecha);
 const listaFecha = document.getElementById('selector-fecha-lista');
 
 btnFecha.addEventListener('click', () => {
@@ -1517,7 +1533,7 @@ const pluginValoresTramos = {
     const { ctx } = chart;
     const meta = chart.getDatasetMeta(0);
     ctx.save();
-    ctx.font = "900 13px Nunito, sans-serif";
+    ctx.font = "900 15.6px Nunito, sans-serif";
     ctx.fillStyle = '#0f2266';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
@@ -1647,6 +1663,48 @@ function agruparOpciones(respuestas, opciones, colores){
 
 const charts = {};
 
+/* Total de respuestas al centro de cada dona; el tamaño se ajusta para no tocar el borde del círculo interior */
+const pluginTotalCentro = {
+  id:'totalCentro',
+  afterDraw(chart){
+    const meta = chart.getDatasetMeta(0);
+    if(!meta || !meta.data.length) return;
+    const arco = meta.data[0];
+    const rInt = arco.innerRadius;
+    if(!rInt) return;
+    const total = chart.data.datasets[0].data.reduce((a, v) => a + Number(v || 0), 0);
+    const numero = formatNumero(total);
+    const palabra = total === 1 ? 'respuesta' : 'respuestas';
+    const { ctx } = chart;
+    const cx = (chart.chartArea.left + chart.chartArea.right) / 2;
+    const cy = (chart.chartArea.top + chart.chartArea.bottom) / 2;
+    const anchoMax = rInt * 1.25; // queda holgura respecto del borde interior
+
+    let fNum = rInt * 0.62;
+    ctx.font = `900 ${fNum}px Nunito, sans-serif`;
+    while(ctx.measureText(numero).width > anchoMax && fNum > 8){
+      fNum -= 1; ctx.font = `900 ${fNum}px Nunito, sans-serif`;
+    }
+    let fTxt = Math.max(9, Math.min(rInt * 0.24, fNum * 0.42));
+    ctx.font = `800 ${fTxt}px Nunito, sans-serif`;
+    while(ctx.measureText(palabra).width > anchoMax && fTxt > 7){
+      fTxt -= 0.5; ctx.font = `800 ${fTxt}px Nunito, sans-serif`;
+    }
+
+    const alto = fNum * 0.86 + fTxt * 1.1;
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#0f2266';
+    ctx.font = `900 ${fNum}px Nunito, sans-serif`;
+    ctx.fillText(numero, cx, cy - alto / 2 + fNum * 0.8);
+    ctx.fillStyle = '#5b6a8f';
+    ctx.font = `800 ${fTxt}px Nunito, sans-serif`;
+    ctx.fillText(palabra, cx, cy + alto / 2 - fTxt * 0.15);
+    ctx.restore();
+  }
+};
+
 function dibujarDonut(n, grupos){
   const canvas = document.getElementById('chart-encuesta-' + n);
   const sinDatosEl = document.getElementById('sin-datos-' + n);
@@ -1692,7 +1750,8 @@ function dibujarDonut(n, grupos){
           }
         }
       }
-    }
+    },
+    plugins: [pluginTotalCentro]
   });
 
   leyendaEl.innerHTML = '';

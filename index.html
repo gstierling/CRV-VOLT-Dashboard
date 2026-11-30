@@ -1383,7 +1383,21 @@ function labelDeFecha(key){
 }
 
 const FECHA_HOY = hoyKey();
-let fechaSeleccionada = FECHA_HOY;
+/* La fecha elegida se mantiene al refrescar la pantalla: se guarda en la
+   dirección (#fecha=AAAA-MM-DD) y en la sesión de la pestaña. Al abrir el
+   enlace de nuevo, sin esos datos, parte en la fecha de hoy. */
+const CLAVE_FECHA_SESION = 'volt_fecha_seleccionada';
+function fechaGuardada(){
+  const m = (location.hash || '').match(/fecha=(\d{4}-\d{2}-\d{2})/);
+  let k = m ? m[1] : null;
+  if(!k){ try { k = sessionStorage.getItem(CLAVE_FECHA_SESION); } catch(e){} }
+  return (k && /^\d{4}-\d{2}-\d{2}$/.test(k) && k <= FECHA_HOY) ? k : FECHA_HOY;
+}
+function recordarFecha(k){
+  try { if(k === FECHA_HOY) sessionStorage.removeItem(CLAVE_FECHA_SESION); else sessionStorage.setItem(CLAVE_FECHA_SESION, k); } catch(e){}
+  try { history.replaceState(null, '', k === FECHA_HOY ? location.pathname + location.search : '#fecha=' + k); } catch(e){}
+}
+let fechaSeleccionada = fechaGuardada();
 
 /* ================= ESTADO ================= */
 let cuentas = { v1:0, v2:0, v3:0, v4:0 };          // lo que se muestra (servidor + cola local)
@@ -1485,6 +1499,7 @@ function pintarListaFechas(fechas){
     opt.textContent = labelDeFecha(key) + (key === FECHA_HOY ? ' (hoy)' : '');
     opt.addEventListener('click', () => {
       fechaSeleccionada = key;
+      recordarFecha(key);
       wrapFecha.classList.remove('abierto');
       labelFecha.textContent = labelDeFecha(key) + (key === FECHA_HOY ? ' (hoy)' : '');
       pintarListaFechas(fechas);

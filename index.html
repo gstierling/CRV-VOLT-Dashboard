@@ -309,6 +309,29 @@
     box-shadow:0 8px 22px rgba(0,0,0,0.45);
   }
   .joystick-knob svg{width:38px; height:38px;}
+  @keyframes cargaLote{
+    from{ box-shadow:0 6px 18px rgba(0,0,0,0.35), 0 0 0 0 rgba(247,198,0,0.9); }
+    to{ box-shadow:0 6px 18px rgba(0,0,0,0.35), 0 0 0 22px rgba(247,198,0,0.9); }
+  }
+  .joystick-knob.manteniendo{animation:cargaLote 5s linear forwards;}
+  .lote-opciones{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:12px;
+    margin:6px 0 14px;
+  }
+  .btn-lote{
+    background:var(--teal);
+    color:#ffffff;
+    border:none;
+    border-radius:16px;
+    font-family:'Nunito',sans-serif;
+    font-size:2.4rem;
+    font-weight:900;
+    padding:20px 0;
+    cursor:pointer;
+  }
+  .btn-lote:active{background:var(--teal-dark);}
   .joystick-knob.fuera{border-color:var(--red); opacity:0.75;}
 
   /* ===== Barras Volt 1–4 ===== */
@@ -1337,6 +1360,17 @@
   </div>
 </div>
 
+<div class="modal-overlay" id="modal-lote">
+  <div class="modal-panel">
+    <h2 class="modal-titulo" id="lote-titulo">Registrar varias</h2>
+    <p class="modal-sub">¿Cuántos registros quieres sumar de una vez?</p>
+    <div class="lote-opciones" id="lote-opciones"></div>
+    <div class="modal-acciones">
+      <button class="btn-modal btn-modal-cancelar" id="btn-lote-cancelar" type="button">Cancelar</button>
+    </div>
+  </div>
+</div>
+
 <div class="teclado-overlay" id="teclado-overlay">
   <div class="teclado" id="teclado">
     <div class="teclado-display vacio" id="teclado-display">N° seguidores</div>
@@ -1351,7 +1385,7 @@
 /* ================= CONFIGURACIÓN ================= */
 const ENDPOINT_URL = "https://script.google.com/macros/s/AKfycbz9al8YXJnoO3xJ9FgdH5zLhyTytNsqyv_QIbLxuI6pt_VzG4CjsMv1hl9AU2aUY7U0/exec";
 const REFRESH_MS = 30000;
-const BACKEND_ESPERADO = '2026-11-20.1'; // versión de Code.gs con la que funciona este dashboard
+const BACKEND_ESPERADO = '2026-11-30.1'; // versión de Code.gs con la que funciona este dashboard
 const META_LATAS = 2500;
 
 const OPCIONES_VOLT = [
@@ -2579,6 +2613,18 @@ let avance = 0;
 let salioDelCanal = false;
 let inercia = null;
 
+/* Mantener la perilla al final de un canal 5 segundos abre la carga de 10 / 30 / 50 / 100 */
+const ESPERA_LOTE_MS = 5000;
+const CANTIDADES_LOTE = [10, 30, 50, 100];
+let temporizadorLote = null;
+let loteAbierto = false;
+let opcionLote = null;
+
+function cancelarEsperaLote(){
+  if(temporizadorLote){ clearTimeout(temporizadorLote); temporizadorLote = null; }
+  knob.classList.remove('manteniendo');
+}
+
 function centrarKnob(animado){
   knob.style.transition = animado ? 'transform 0.45s cubic-bezier(0.22, 1, 0.36, 1)' : 'none';
   knob.style.transform = 'translate(-50%, -50%)';
@@ -2651,6 +2697,20 @@ knob.addEventListener('pointermove', (ev) => {
   avance = Math.max(0, Math.min(proy, recorridoMax));
   knob.style.transform = `translate(calc(-50% + ${canal.dx*avance}px), calc(-50% + ${canal.dy*avance}px))`;
   knob.classList.toggle('fuera', salioDelCanal);
+
+  const alFinal = !salioDelCanal && avance >= recorridoMax * LLEGADA_MINIMA;
+  if(alFinal && !temporizadorLote && !loteAbierto){
+    knob.classList.add('manteniendo');
+    const opcionEnEspera = canal.opcion;
+    temporizadorLote = setTimeout(() => {
+      temporizadorLote = null;
+      if(modoGesto === 'canal' && canal && canal.opcion === opcionEnEspera){
+        abrirModalLote(opcionEnEspera);
+      }
+    }, ESPERA_LOTE_MS);
+  } else if(!alFinal && temporizadorLote){
+    cancelarEsperaLote();
+  }
 });
 
 function terminarGesto(registrar){
@@ -2659,6 +2719,7 @@ function terminarGesto(registrar){
   const opcion = canal ? canal.opcion : null;
 
   modoGesto = null; arrastrando = false; canal = null;
+  cancelarEsperaLote();
   knob.classList.remove('activo', 'fuera');
   centrarKnob(true);
 
@@ -2672,8 +2733,44 @@ function terminarGesto(registrar){
     };
     inercia = requestAnimationFrame(paso);
   }
-  if(registrar && modo === 'canal' && llegó) registrarOpcion(opcion);
+  // Si se abrió la carga por lotes, soltar la perilla no suma un registro suelto
+  if(registrar && modo === 'canal' && llegó && !loteAbierto) registrarOpcion(opcion);
+  if(!document.getElementById('modal-lote').classList.contains('visible')) loteAbierto = false;
 }
+
+const modalLote = document.getElementById('modal-lote');
+(function construirLote(){
+  const cont = document.getElementById('lote-opciones');
+  CANTIDADES_LOTE.forEach(n => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn-lote';
+    b.textContent = n;
+    b.addEventListener('click', () => {
+      const op = opcionLote;
+      cerrarModalLote();
+      if(op) registrarLote(op, n);
+    });
+    cont.appendChild(b);
+  });
+})();
+
+function abrirModalLote(opcion){
+  loteAbierto = true;
+  opcionLote = opcion;
+  knob.classList.remove('manteniendo');
+  document.getElementById('lote-titulo').textContent = opcion;
+  modalLote.classList.add('visible');
+  if(navigator.vibrate) try { navigator.vibrate(60); } catch(e){}
+}
+function cerrarModalLote(){
+  modalLote.classList.remove('visible');
+  opcionLote = null;
+  // se libera después de soltar el dedo, para que ese mismo gesto no sume 1
+  setTimeout(() => { if(!modoGesto) loteAbierto = false; }, 50);
+}
+document.getElementById('btn-lote-cancelar').addEventListener('click', cerrarModalLote);
+modalLote.addEventListener('click', (ev) => { if(ev.target === modalLote) cerrarModalLote(); });
 
 knob.addEventListener('pointerup', () => terminarGesto(true));
 knob.addEventListener('pointercancel', () => terminarGesto(false));
@@ -2760,7 +2857,38 @@ function actualizarEstadoSync(){
 }
 
 let huboConfirmacion = false;
+let loteSoportado = true;   // si el Apps Script publicado no conoce submitLote, se envía de a uno
+const TAMANO_LOTE = 100;
+
 function enviarCola(){
+  if(loteSoportado){
+    const pendientes = cola.filter(it => !it.confirmadoEn && !enVuelo.has(it.id));
+    const porFecha = {};
+    pendientes.forEach(it => { (porFecha[it.fecha] = porFecha[it.fecha] || []).push(it); });
+    Object.keys(porFecha).forEach(fecha => {
+      const lista = porFecha[fecha];
+      for(let i = 0; i < lista.length; i += TAMANO_LOTE){
+        const grupo = lista.slice(i, i + TAMANO_LOTE);
+        grupo.forEach(it => enVuelo.add(it.id));
+        enviarDato(
+          { action:'submitLote', fecha, items: grupo.map(it => ({ id: it.id, fecha: it.fecha, opcion: it.opcion, ts: it.ts })) },
+          () => {
+            const ahora = Date.now();
+            grupo.forEach(it => { enVuelo.delete(it.id); it.confirmadoEn = ahora; });
+            guardarCola();
+            actualizarEstadoSync();
+            if(!huboConfirmacion){ huboConfirmacion = true; cargarListaFechas(); }
+          },
+          (msg) => {
+            grupo.forEach(it => enVuelo.delete(it.id));
+            if(String(msg || '').includes('Acción no válida')){ loteSoportado = false; enviarCola(); }
+            actualizarEstadoSync();
+          }
+        );
+      }
+    });
+    return;
+  }
   cola.forEach(it => {
     if(it.confirmadoEn || enVuelo.has(it.id)) return;
     enVuelo.add(it.id);
@@ -2789,6 +2917,19 @@ function registrarOpcion(opcion){
   render();
   renderTramos();
   mostrarToast(`Registrado: ${opcion}`);
+  enviarCola();
+}
+
+function registrarLote(opcion, n){
+  const base = Date.now();
+  for(let i = 0; i < n; i++){
+    cola.push({ id: nuevoId(), fecha: fechaSeleccionada, opcion: opcion, ts: base + i, confirmadoEn: null });
+  }
+  guardarCola();
+  combinarConCola();
+  render();
+  renderTramos();
+  mostrarToast(`Registrado: ${n} × ${opcion}`);
   enviarCola();
 }
 
